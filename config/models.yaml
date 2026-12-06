@@ -1,0 +1,28 @@
+# AIモデル設定
+# モデルを固定せず差し替え可能にする（RTX 3070 8GB 前提）。
+# 詳細は docs/ai-models.md を参照。
+
+models:
+  vision:
+    provider: ollama
+    model: gemma3:4b
+    # 1シーンから抽出する代表フレーム数
+    frames_per_scene: 4
+    timeout_seconds: 120
+
+  planner:
+    provider: ollama
+    model: qwen3:4b
+    timeout_seconds: 120
+
+  transcription:
+    provider: faster-whisper
+    model: small
+    # MVPでは音声解析は任意（将来フェーズで有効化）
+    enabled: false
+
+pipeline:
+  # 長時間シーンの分割上限（秒）。PySceneDetect のカット検出後に適用する。
+  max_scene_seconds: 10
+  # PySceneDetect のカット検出感度
+  scene_detect_threshold: 27.0

@@ -1,0 +1,33 @@
+# 編集プロファイル定義
+# 目標時間のプリセット。管理画面から変更できる設計とする。
+
+profiles:
+  - id: "15s"
+    label: "15秒"
+    target_duration: 15
+    description: "短い共有用"
+  - id: "30s"
+    label: "30秒"
+    target_duration: 30
+    description: "SNSなど"
+  - id: "60s"
+    label: "60秒"
+    target_duration: 60
+    description: "通常の共有用"
+  - id: "90s"
+    label: "90秒"
+    target_duration: 90
+    description: "長めのダイジェスト"
+  - id: "custom"
+    label: "カスタム"
+    target_duration: null
+    description: "任意の秒数"
+
+# 編集スタイル
+editing_styles:
+  - id: "auto"
+    label: "おまかせ"
+  - id: "highlight"
+    label: "見どころ重視"
+  - id: "flow"
+    label: "自然な流れ重視"
