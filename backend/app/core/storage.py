@@ -13,6 +13,8 @@ class Storage(Protocol):
 
     def get_object(self, key: str) -> bytes: ...
 
+    def delete_object(self, key: str) -> None: ...
+
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str: ...
 
 
@@ -33,6 +35,9 @@ class MinioStorage:
         self._client.put_object(
             self._bucket, key, BytesIO(data), length=len(data), content_type=content_type
         )
+
+    def delete_object(self, key: str) -> None:
+        self._client.remove_object(self._bucket, key)
 
     def get_object(self, key: str) -> bytes:
         resp = self._client.get_object(self._bucket, key)

@@ -44,8 +44,28 @@ def get_project(project_id: uuid.UUID, session: DbSession) -> Project:
 
 
 @router.delete("/{project_id}", status_code=204)
-def delete_project(project_id: uuid.UUID, session: DbSession) -> None:
+def delete_project(
+    project_id: uuid.UUID, session: DbSession, storage: StorageDep
+) -> None:
     project = _get_project(session, project_id)
+    # DBのCASCADE削除に先立ち、オブジェクトストレージ上のファイルを削除する。
+    # メインサムネイルはworker/pipeline/analyze.pyと同じキー規則で復元する
+    # （DBに保持していないため、規則が変わったら両方を直す）
+    videos = list(
+        session.scalars(select(Video).where(Video.project_id == project_id))
+    )
+    thumbnail_keys = session.scalars(
+        select(Scene.thumbnail_key)
+        .join(Video, Scene.video_id == Video.id)
+        .where(Video.project_id == project_id, Scene.thumbnail_key.is_not(None))
+    ).all()
+    keys = [
+        *(v.storage_key for v in videos),
+        *(f"{project_id}/thumbnails/{v.id}_main.jpg" for v in videos),
+        *thumbnail_keys,
+    ]
+    for key in keys:
+        storage.delete_object(key)
     session.delete(project)
     session.commit()
 

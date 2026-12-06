@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -15,9 +15,14 @@ from app.main import create_app
 class FakeStorage:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.deleted: list[str] = []
 
     def put_object(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = data
+
+    def delete_object(self, key: str) -> None:
+        self.objects.pop(key, None)
+        self.deleted.append(key)
 
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str:
         return f"http://minio.test/scene-pocket/{key}"
@@ -38,6 +43,13 @@ def engine() -> Engine:
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    # ON DELETE CASCADE を SQLite でも有効化し、本番（PostgreSQL）と同じ
+    # 外部キー挙動をテストする
+    @event.listens_for(eng, "connect")
+    def _enable_fk(dbapi_conn, _record):
+        dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
     Base.metadata.create_all(eng)
     yield eng
     eng.dispose()

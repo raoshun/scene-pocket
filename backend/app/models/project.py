@@ -22,7 +22,11 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
 
-    videos: Mapped[list["Video"]] = relationship(back_populates="project")
+    # 削除はDBのON DELETE CASCADEに委譲する（ORMが子FKをNULL埋めしようとすると
+    # NOT NULL制約に抵触するため passive_deletes を必ず併用する）
+    videos: Mapped[list["Video"]] = relationship(
+        back_populates="project", passive_deletes=True
+    )
 
 
 class Video(UUIDPrimaryKeyMixin, TimestampMixin, Base):

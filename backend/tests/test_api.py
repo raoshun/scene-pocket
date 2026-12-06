@@ -34,6 +34,52 @@ class TestProjects:
     def test_not_found(self, client):
         assert client.get(f"/api/projects/{uuid.uuid4()}").status_code == 404
 
+    def test_delete_cascades_videos_scenes_and_objects(
+        self, client, session, fake_storage
+    ):
+        """動画・シーンがあってもプロジェクト削除が成功し、子行とストレージが消えること。"""
+        pid = _create_project(client)
+        upload = client.post(
+            f"/api/projects/{pid}/upload",
+            files={"file": ("mov.mp4", b"fake-video", "video/mp4")},
+        )
+        assert upload.status_code == 201
+        video = upload.json()["video"]
+        # workerが書くメインサムネイルも模す
+        main_thumb_key = f"{pid}/thumbnails/{video['id']}_main.jpg"
+        fake_storage.put_object(main_thumb_key, b"jpeg", "image/jpeg")
+
+        # シーンと解析結果はワーカーがDBへ直接書き込む想定のデータを模す
+        scene = Scene(
+            video_id=uuid.UUID(video["id"]),
+            index=0,
+            start_seconds=0.0,
+            end_seconds=1.0,
+            thumbnail_key=f"{pid}/thumbnails/0.jpg",
+        )
+        session.add(scene)
+        session.flush()
+        scene_id = scene.id
+        session.add(SceneAnalysis(scene_id=scene.id, description="テスト"))
+        session.commit()
+        source_key = session.query(Video).one().storage_key
+
+        assert client.delete(f"/api/projects/{pid}").status_code == 204
+
+        assert client.get(f"/api/projects/{pid}").status_code == 404
+        # identity map を経由せずDBの実体を確認する
+        assert session.query(Scene).filter(Scene.id == scene_id).count() == 0
+        assert (
+            session.query(SceneAnalysis)
+            .filter(SceneAnalysis.scene_id == scene_id)
+            .count()
+            == 0
+        )
+        assert session.query(Video).filter_by(project_id=uuid.UUID(pid)).count() == 0
+        assert sorted(fake_storage.deleted) == sorted(
+            [source_key, main_thumb_key, f"{pid}/thumbnails/0.jpg"]
+        )
+
 
 class TestUpload:
     def test_upload_creates_video_and_object(self, client, fake_storage, session):
