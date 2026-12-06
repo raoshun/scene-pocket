@@ -4,9 +4,13 @@
 
 models:
   vision:
-    provider: ollama
-    # テキスト専用モデルは画像を受け取れないため、vision 対応モデルを指定する
-    model: gemma4:e4b
+    # OpenAI互換 /chat/completions を提供するサーバー（LAN上の検証用LLM）
+    provider: openai
+    base_url: http://192.168.11.45:8080/v1
+    model: qwen3.8-flash-next-unsloth-ud-iq4_xs
+    # ollama プロバイダへ戻す場合の例:
+    #   provider: ollama
+    #   model: gemma4:e4b   # テキスト専用モデルは画像を受け取れない
     # 1シーンから抽出する代表フレーム数
     frames_per_scene: 4
     timeout_seconds: 120
