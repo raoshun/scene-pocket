@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import jobs as jobs_api
+from app.api import projects as projects_api
 from app.core.config import get_settings
 from app.core.db import Base, get_engine
 from app.models import AppSetting  # noqa: F401  # 全モデルのメタデータ登録のため
@@ -30,6 +32,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.include_router(projects_api.router)
+    app.include_router(jobs_api.router)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
