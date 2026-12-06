@@ -1,0 +1,9 @@
+# ワーカー実行時依存（バックエンドの app.models / app.core をimportする）
+celery[redis]>=5.4,<6
+minio>=7.2,<8
+pydantic-settings>=2.6,<3
+PyYAML>=6.0,<7
+requests>=2.32,<3
+scenedetect[opencv]>=0.6.5,<0.7
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
