@@ -11,6 +11,9 @@ from app.core.config import get_settings
 @dataclass(frozen=True)
 class VisionConfig:
     model: str
+    provider: str = "ollama"
+    # provider=openai のときのベースURL（/chat/completions の手前まで）
+    base_url: str = ""
     frames_per_scene: int = 4
     timeout_seconds: int = 120
 
@@ -37,6 +40,8 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
     return WorkerConfig(
         vision=VisionConfig(
             model=vision_raw.get("model", "gemma4:e4b"),
+            provider=str(vision_raw.get("provider", "ollama")),
+            base_url=str(vision_raw.get("base_url", "")),
             frames_per_scene=int(vision_raw.get("frames_per_scene", 4)),
             timeout_seconds=int(vision_raw.get("timeout_seconds", 120)),
         ),

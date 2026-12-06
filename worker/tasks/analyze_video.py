@@ -10,7 +10,7 @@ from app.core.db import get_engine
 from app.core.storage import MinioStorage
 from app.models import Video, VideoStatus
 from shared.constants import TASK_ANALYZE_VIDEO
-from worker.analyzers.ollama import OllamaVLM
+from worker.analyzers.factory import build_vlm
 from worker.celery_app import celery_app
 from worker.config import load_worker_config
 from worker.pipeline.analyze import AnalyzePipeline
@@ -33,7 +33,7 @@ def analyze_video(self, payload: dict) -> str:
             pipeline = AnalyzePipeline(
                 session=session,
                 storage=MinioStorage(),
-                vlm=OllamaVLM(get_settings().ollama_url, config.vision),
+                vlm=build_vlm(config.vision, get_settings().ollama_url),
                 config=config,
             )
             pipeline.run(video_id, progress)
