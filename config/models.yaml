@@ -5,14 +5,15 @@
 models:
   vision:
     provider: ollama
-    model: gemma3:4b
+    # テキスト専用モデルは画像を受け取れないため、vision 対応モデルを指定する
+    model: gemma4:e4b
     # 1シーンから抽出する代表フレーム数
     frames_per_scene: 4
     timeout_seconds: 120
 
   planner:
     provider: ollama
-    model: qwen3:4b
+    model: gpt-oss:120b-cloud
     timeout_seconds: 120
 
   transcription:

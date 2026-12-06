@@ -36,7 +36,7 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
     whisper_raw = raw.get("models", {}).get("transcription", {})
     return WorkerConfig(
         vision=VisionConfig(
-            model=vision_raw.get("model", "gemma3:4b"),
+            model=vision_raw.get("model", "gemma4:e4b"),
             frames_per_scene=int(vision_raw.get("frames_per_scene", 4)),
             timeout_seconds=int(vision_raw.get("timeout_seconds", 120)),
         ),
