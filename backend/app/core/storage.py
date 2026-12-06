@@ -11,6 +11,8 @@ from app.core.config import get_settings
 class Storage(Protocol):
     def put_object(self, key: str, data: bytes, content_type: str) -> None: ...
 
+    def get_object(self, key: str) -> bytes: ...
+
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str: ...
 
 
@@ -31,6 +33,14 @@ class MinioStorage:
         self._client.put_object(
             self._bucket, key, BytesIO(data), length=len(data), content_type=content_type
         )
+
+    def get_object(self, key: str) -> bytes:
+        resp = self._client.get_object(self._bucket, key)
+        try:
+            return resp.read()
+        finally:
+            resp.close()
+            resp.release_conn()
 
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str:
         from datetime import timedelta
