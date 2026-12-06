@@ -87,3 +87,4 @@
 | [AIモデル選定](docs/ai-models.md) | モデルの方針と設定 |
 | [セキュリティ・運用](docs/security.md) | セキュリティ方針とiPhone対応 |
 | [ロードマップ](docs/roadmap.md) | MVP開発ロードマップと技術決定事項 |
+| [開発ガイド](docs/development.md) | ローカル起動手順・テスト実行 |
