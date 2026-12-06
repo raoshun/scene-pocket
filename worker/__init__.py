@@ -1,0 +1,1 @@
+"""ScenePocket Celeryワーカー。"""
