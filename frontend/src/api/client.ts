@@ -56,8 +56,33 @@ export interface AnalyzeResult {
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+// iOS のブラウザは、アイドル後の 1 本目のリクエストが古い keep-alive
+// 接続に当たってネットワークエラーになることがある（"Load failed" など）。
+// GET と違い POST は自動再送されないため、こちらで 1 度だけ再試行する。
+const NETWORK_RETRY_DELAY_MS = 400;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch {
+    // 失敗した接続はプールから破棄されるので、少し待てば新しい接続で送れる
+    await sleep(NETWORK_RETRY_DELAY_MS);
+    return fetch(path, init);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  let res: Response;
+  try {
+    res = await fetchWithRetry(path, init);
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new Error(`サーバーに接続できませんでした（${detail}）。接続状況を確認して再試行してください`);
+  }
   if (!res.ok) {
     let detail = "";
     try {
@@ -103,29 +128,42 @@ export function uploadVideo(
   onProgress?: (percent: number) => void,
 ): Promise<Video> {
   return new Promise((resolve, reject) => {
-    const form = new FormData();
-    form.append("file", file, file.name);
+    let retried = false;
 
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/projects/${projectId}/upload`);
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
-      }
+    const send = () => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/projects/${projectId}/upload`);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve((xhr.response as { video: Video }).video);
+          return;
+        }
+        const detail =
+          typeof xhr.response?.detail === "string" ? xhr.response.detail : "";
+        reject(new Error(detail || `アップロードに失敗しました（HTTP ${xhr.status}）`));
+      };
+      xhr.onerror = () => {
+        // 古い keep-alive 接続に当たった可能性があるので 1 度だけ送信からやり直す
+        if (!retried) {
+          retried = true;
+          setTimeout(send, NETWORK_RETRY_DELAY_MS);
+          return;
+        }
+        reject(new Error("アップロードに失敗しました。ネットワーク接続を確認してください"));
+      };
+      xhr.send(form);
     };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve((xhr.response as { video: Video }).video);
-        return;
-      }
-      const detail =
-        typeof xhr.response?.detail === "string" ? xhr.response.detail : "";
-      reject(new Error(detail || `アップロードに失敗しました（HTTP ${xhr.status}）`));
-    };
-    xhr.onerror = () =>
-      reject(new Error("アップロードに失敗しました。ネットワーク接続を確認してください"));
-    xhr.send(form);
+
+    send();
   });
 }
 
