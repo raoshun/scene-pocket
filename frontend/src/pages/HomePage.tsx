@@ -32,7 +32,10 @@ export default function HomePage() {
 
   const pickVideo = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("video/")) {
+    // Safari は写真ライブラリ由来の .mov などで MIME 型を空にすることがあるため拡張子でも判定する
+    const isVideo =
+      file.type.startsWith("video/") || /\.(mp4|mov|m4v|avi|mkv|3gp)$/i.test(file.name);
+    if (!isVideo) {
       setError("動画ファイルを選択してください");
       return;
     }
@@ -50,8 +53,7 @@ export default function HomePage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*"
-        capture="environment"
+        accept="video/*,video/quicktime"
         className="hidden"
         onChange={(e) => pickVideo(e.target.files?.[0])}
       />
