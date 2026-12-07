@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { listProjects, type Project } from "../api/client";
+import {
+  deleteProject,
+  listProjects,
+  renameProject,
+  type Project,
+} from "../api/client";
 import { formatDate } from "../lib/format";
 import { CARD, PAGE_PADDING } from "../lib/styles";
 
@@ -24,11 +29,64 @@ export default function HomePage() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // プロジェクト管理シート（⋯ボタンから開く）
+  const [menuFor, setMenuFor] = useState<Project | null>(null);
+  const [sheetMode, setSheetMode] = useState<"menu" | "rename" | "confirmDelete">("menu");
+  const [renameValue, setRenameValue] = useState("");
+  const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     listProjects()
       .then(setProjects)
       .catch((e: Error) => setError(e.message));
   }, []);
+
+  const openMenu = (project: Project) => {
+    setMenuFor(project);
+    setSheetMode("menu");
+    setRenameValue(project.name);
+    setError(null);
+  };
+
+  const closeMenu = () => {
+    if (busy) return;
+    setMenuFor(null);
+  };
+
+  const submitRename = async () => {
+    if (!menuFor || busy) return;
+    const name = renameValue.trim();
+    if (name.length === 0) {
+      setError("プロジェクト名を入力してください");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await renameProject(menuFor.id, name);
+      setProjects((list) => (list ?? []).map((p) => (p.id === updated.id ? updated : p)));
+      setMenuFor(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "名前の変更に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeProject = async () => {
+    if (!menuFor || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteProject(menuFor.id);
+      setProjects((list) => (list ?? []).filter((p) => p.id !== menuFor.id));
+      setMenuFor(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "削除に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const pickVideo = (file: File | undefined) => {
     if (!file) return;
@@ -79,11 +137,11 @@ export default function HomePage() {
         )}
         <ul className="space-y-3">
           {(projects ?? []).map((p) => (
-            <li key={p.id}>
+            <li key={p.id} className="flex items-stretch gap-2">
               <button
                 type="button"
                 onClick={() => navigate(`/projects/${p.id}/scenes`)}
-                className={`${CARD} flex w-full items-center gap-3 p-3 text-left transition active:bg-gray-50`}
+                className={`${CARD} flex min-w-0 flex-1 items-center gap-3 p-3 text-left transition active:bg-gray-50`}
               >
                 <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-lg bg-gray-200 text-xs text-gray-500">
                   サムネイル
@@ -93,10 +151,115 @@ export default function HomePage() {
                   <p className="text-sm text-gray-500">{formatDate(p.created_at)}</p>
                 </div>
               </button>
+              <button
+                type="button"
+                aria-label={`${p.name} のメニュー`}
+                onClick={() => openMenu(p)}
+                className={`${CARD} flex w-11 shrink-0 items-center justify-center text-xl text-gray-500 transition active:bg-gray-50`}
+              >
+                ⋯
+              </button>
             </li>
           ))}
         </ul>
       </section>
+
+      {menuFor && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
+          onClick={closeMenu}
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl bg-white px-4 pb-8 pt-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="truncate text-center text-sm text-gray-500">{menuFor.name}</p>
+
+            {sheetMode === "menu" && (
+              <div className="mt-4 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setSheetMode("rename")}
+                  className="min-h-12 w-full rounded-xl bg-gray-100 text-base font-medium text-gray-800 active:bg-gray-200"
+                >
+                  名前を変更
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheetMode("confirmDelete")}
+                  className="min-h-12 w-full rounded-xl bg-red-50 text-base font-medium text-red-600 active:bg-red-100"
+                >
+                  削除
+                </button>
+                <button
+                  type="button"
+                  onClick={closeMenu}
+                  className="min-h-12 w-full rounded-xl text-base text-gray-600 active:bg-gray-100"
+                >
+                  キャンセル
+                </button>
+              </div>
+            )}
+
+            {sheetMode === "rename" && (
+              <div className="mt-4">
+                <input
+                  type="text"
+                  value={renameValue}
+                  maxLength={200}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:border-indigo-500 focus:outline-none"
+                />
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={submitRename}
+                    className="min-h-12 flex-1 rounded-xl bg-indigo-600 text-base font-medium text-white disabled:opacity-50"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSheetMode("menu")}
+                    className="min-h-12 flex-1 rounded-xl bg-gray-100 text-base text-gray-700 disabled:opacity-50"
+                  >
+                    キャンセル
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {sheetMode === "confirmDelete" && (
+              <div className="mt-4">
+                <p className="text-sm text-gray-700">
+                  「{menuFor.name}」を削除しますか？
+                  アップロードした動画と解析結果も一緒に削除され、元に戻せません。
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={removeProject}
+                    className="min-h-12 flex-1 rounded-xl bg-red-600 text-base font-medium text-white disabled:opacity-50"
+                  >
+                    削除する
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSheetMode("menu")}
+                    className="min-h-12 flex-1 rounded-xl bg-gray-100 text-base text-gray-700 disabled:opacity-50"
+                  >
+                    やめる
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

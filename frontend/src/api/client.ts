@@ -68,6 +68,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(detail || `リクエストに失敗しました（HTTP ${res.status}）`);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -81,6 +82,18 @@ export function createProject(name: string): Promise<Project> {
     headers: JSON_HEADERS,
     body: JSON.stringify({ name }),
   });
+}
+
+export function renameProject(projectId: string, name: string): Promise<Project> {
+  return request<Project>(`/api/projects/${projectId}`, {
+    method: "PATCH",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteProject(projectId: string): Promise<void> {
+  return request<void>(`/api/projects/${projectId}`, { method: "DELETE" });
 }
 
 // XHR で動画をアップロードする（fetch ではアップロード進捗が取れないため）
