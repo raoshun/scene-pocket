@@ -121,6 +121,26 @@ export function deleteProject(projectId: string): Promise<void> {
   return request<void>(`/api/projects/${projectId}`, { method: "DELETE" });
 }
 
+// iOS で画面がロックされると送信中のリクエストは中止される。
+// アップロード中だけ画面スリープを抑止する（非対応ブラウザでは何もしない）
+type WakeLockSentinelLike = { release: () => Promise<void> };
+type WakeLockNavigator = Navigator & {
+  wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
+};
+
+export async function acquireScreenWakeLock(): Promise<() => void> {
+  const nav = navigator as WakeLockNavigator;
+  if (!nav.wakeLock) return () => {};
+  try {
+    const sentinel = await nav.wakeLock.request("screen");
+    return () => {
+      sentinel.release().catch(() => {});
+    };
+  } catch {
+    return () => {};
+  }
+}
+
 // XHR で動画をアップロードする（fetch ではアップロード進捗が取れないため）
 export function uploadVideo(
   projectId: string,
@@ -158,7 +178,11 @@ export function uploadVideo(
           setTimeout(send, NETWORK_RETRY_DELAY_MS);
           return;
         }
-        reject(new Error("アップロードに失敗しました。ネットワーク接続を確認してください"));
+        reject(
+          new Error(
+            "アップロードの転送が途切れました。この画面を開いたまま（画面をロックせず）もう一度お試しください",
+          ),
+        );
       };
       xhr.send(form);
     };

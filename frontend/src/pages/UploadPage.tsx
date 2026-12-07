@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { analyzeProject, createProject, uploadVideo } from "../api/client";
+import {
+  acquireScreenWakeLock,
+  analyzeProject,
+  createProject,
+  uploadVideo,
+} from "../api/client";
 import { formatBytes, formatDuration } from "../lib/format";
 import { CARD, PAGE_PADDING, PRIMARY_BTN } from "../lib/styles";
 
@@ -61,6 +66,8 @@ export default function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // リトライ時に前の試行で作ったプロジェクトを再利用する（空プロジェクトの残骸を防ぐ）
+  const projectRef = useRef<{ id: string } | null>(null);
 
   useEffect(() => {
     if (!file) navigate("/", { replace: true });
@@ -77,14 +84,19 @@ export default function UploadPage() {
     if (!canStart) return;
     setBusy(true);
     setError(null);
+    // 画面がロックされると送信中のアップロードは中止されるため、抑止を試みる
+    const releaseWakeLock = await acquireScreenWakeLock();
     try {
-      const project = await createProject(name.trim());
+      const project = projectRef.current ?? (await createProject(name.trim()));
+      projectRef.current = project;
       await uploadVideo(project.id, file, setUploadPercent);
       const result = await analyzeProject(project.id);
       navigate(`/projects/${project.id}/jobs/${result.job_id}`, { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : "開始に失敗しました");
       setBusy(false);
+    } finally {
+      releaseWakeLock();
     }
   };
 
@@ -120,6 +132,12 @@ export default function UploadPage() {
             <dd>{formatBytes(file.size)}</dd>
           </div>
         </dl>
+        {file.size > 100 * 1024 * 1024 && (
+          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+            ファイルが大きいためアップロードに数分かかることがあります。
+            完了までこの画面を開いたままにしてください（画面ロックやアプリ切り替えで中断されます）。
+          </p>
+        )}
       </section>
 
       <section className={`${CARD} mt-4 p-4`}>
