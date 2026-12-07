@@ -42,6 +42,7 @@ FastAPI
 | POST | `/api/projects/{id}/upload` | 動画アップロード |
 | POST | `/api/projects/{id}/analyze` | AI解析開始 |
 | GET | `/api/projects/{id}/scenes` | シーン一覧 |
+| GET | `/api/projects/{id}/scenes/{scene_id}/thumbnail` | シーンサムネイル（JPEG バイナリ） |
 | PATCH | `/api/projects/{id}/scenes/{scene_id}` | シーン編集 |
 | POST | `/api/projects/{id}/edit-plans` | 編集プラン生成 |
 | POST | `/api/projects/{id}/render` | 動画生成 |
