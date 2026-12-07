@@ -15,7 +15,7 @@ class VisionConfig:
     # provider=openai のときのベースURL（/chat/completions の手前まで）
     base_url: str = ""
     frames_per_scene: int = 4
-    timeout_seconds: int = 120
+    timeout_seconds: int = 600
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
             provider=str(vision_raw.get("provider", "ollama")),
             base_url=str(vision_raw.get("base_url", "")),
             frames_per_scene=int(vision_raw.get("frames_per_scene", 4)),
-            timeout_seconds=int(vision_raw.get("timeout_seconds", 120)),
+            timeout_seconds=int(vision_raw.get("timeout_seconds", 600)),
         ),
         pipeline=PipelineConfig(
             max_scene_seconds=float(pipeline_raw.get("max_scene_seconds", 10)),
