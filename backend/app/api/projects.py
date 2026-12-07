@@ -1,9 +1,10 @@
 """プロジェクト CRUD・アップロード・解析開始。"""
 
+import logging
 import posixpath
 import uuid
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, Response, UploadFile
 from sqlalchemy import select
 
 from app.api.deps import DbSession, DispatcherDep, StorageDep
@@ -20,6 +21,8 @@ from app.schemas.project import SceneOut
 from shared.constants import TASK_ANALYZE_VIDEO
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+logger = logging.getLogger(__name__)
 
 _ALLOWED_CONTENT_TYPES = ("video/", "application/octet-stream")
 
@@ -182,3 +185,36 @@ def list_scenes(project_id: uuid.UUID, session: DbSession) -> list[SceneOut]:
         )
         for scene, analysis in rows
     ]
+
+
+@router.get("/{project_id}/scenes/{scene_id}/thumbnail")
+def scene_thumbnail(
+    project_id: uuid.UUID,
+    scene_id: uuid.UUID,
+    session: DbSession,
+    storage: StorageDep,
+) -> Response:
+    """workerが生成したシーンサムネイル（JPEG）をそのまま返す。
+
+    MinIO はブラウザから直接到達できないため、API経由で中継する。
+    """
+    thumbnail_key = session.scalar(
+        select(Scene.thumbnail_key)
+        .join(Video, Scene.video_id == Video.id)
+        .where(Scene.id == scene_id, Video.project_id == project_id)
+    )
+    if not thumbnail_key:
+        raise HTTPException(status_code=404, detail="サムネイルが見つかりません")
+    try:
+        data = storage.get_object(thumbnail_key)
+    except Exception:
+        # 対象消失などストレージ側の高レベル失敗は、ブラウザには404として扱う
+        logger.warning("サムネイルの読み込みに失敗: key=%s", thumbnail_key, exc_info=True)
+        raise HTTPException(
+            status_code=404, detail="サムネイルを読み込めません"
+        ) from None
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
