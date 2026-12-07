@@ -1,8 +1,39 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { listScenes, type Scene } from "../api/client";
+import { listScenes, sceneThumbnailUrl, type Scene } from "../api/client";
 import { formatDuration } from "../lib/format";
 import { CARD, PAGE_PADDING, PRIMARY_BTN, SECONDARY_BTN } from "../lib/styles";
+
+// ワーカーが生成したサムネイルを表示する。未生成・読み込み失敗時はプレースホルダのまま
+function SceneThumb({
+  projectId,
+  scene,
+  label,
+}: {
+  projectId: string;
+  scene: Scene;
+  label: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className="flex aspect-video w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-200 text-gray-400">
+      {scene.thumbnail_key && !failed ? (
+        <img
+          src={sceneThumbnailUrl(projectId, scene.id)}
+          alt={label}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <path d="M8 5v14l11-7z" />
+        </svg>
+      )}
+    </div>
+  );
+}
 
 export default function ScenesPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -75,11 +106,11 @@ export default function ScenesPage() {
                   aria-label={`シーン ${i + 1}`}
                 >
                   <div className="flex gap-3">
-                    <div className="flex aspect-video w-28 shrink-0 items-center justify-center rounded-lg bg-gray-200 text-gray-400">
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                        <path d="M8 5v14l11-7z" />
-                      </svg>
-                    </div>
+                    <SceneThumb
+                      projectId={projectId ?? ""}
+                      scene={scene}
+                      label={`シーン ${i + 1} のサムネイル`}
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-gray-500">
                         シーン {i + 1} · {formatDuration(scene.start_seconds)}〜

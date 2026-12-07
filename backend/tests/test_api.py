@@ -237,3 +237,55 @@ class TestScenes:
     def test_scenes_empty(self, client):
         pid = _create_project(client)
         assert client.get(f"/api/projects/{pid}/scenes").json() == []
+
+    def _make_scene(self, client, session, thumbnail_key: str | None):
+        pid = _create_project(client)
+        video = Video(
+            project_id=uuid.UUID(pid),
+            original_filename="a.mov",
+            storage_key="x",
+            mime_type="video/mp4",
+        )
+        session.add(video)
+        session.flush()
+        scene = Scene(
+            video_id=video.id,
+            index=0,
+            start_seconds=0.0,
+            end_seconds=5.0,
+            thumbnail_key=thumbnail_key,
+        )
+        session.add(scene)
+        session.commit()
+        return pid, scene
+
+    def test_serves_scene_thumbnail(self, client, session, fake_storage):
+        key = "scenes/x_thumb.jpg"
+        pid, scene = self._make_scene(client, session, key)
+        fake_storage.put_object(key, b"jpeg-bytes", "image/jpeg")
+
+        resp = client.get(f"/api/projects/{pid}/scenes/{scene.id}/thumbnail")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"] == "image/jpeg"
+        assert resp.content == b"jpeg-bytes"
+
+    def test_thumbnail_not_found(self, client, session, fake_storage):
+        # サムネイル未生成
+        pid, scene = self._make_scene(client, session, None)
+        assert (
+            client.get(f"/api/projects/{pid}/scenes/{scene.id}/thumbnail").status_code
+            == 404
+        )
+
+        # DBにキーはあるがストレージから消えた
+        pid2, scene2 = self._make_scene(client, session, "scenes/y_thumb.jpg")
+        assert (
+            client.get(f"/api/projects/{pid2}/scenes/{scene2.id}/thumbnail").status_code
+            == 404
+        )
+
+        # 別プロジェクトのシーンは参照できない
+        assert (
+            client.get(f"/api/projects/{pid}/scenes/{scene2.id}/thumbnail").status_code
+            == 404
+        )

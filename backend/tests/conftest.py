@@ -20,6 +20,11 @@ class FakeStorage:
     def put_object(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = data
 
+    def get_object(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise KeyError(key)
+        return self.objects[key]
+
     def delete_object(self, key: str) -> None:
         self.objects.pop(key, None)
         self.deleted.append(key)
