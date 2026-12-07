@@ -15,7 +15,8 @@ celery_app.conf.update(
     task_always_eager=False,
     task_track_started=True,
     # SSEはDBの jobs テーブルを見るため、result backend は進捗に使用しない
-    task_time_limit=3600,
+    # VLM 1リクエストのタイムアウトが600秒あるので、解析タスク全体の上限も見直す
+    task_time_limit=14400,
     worker_prefetch_multiplier=1,
 )
 
