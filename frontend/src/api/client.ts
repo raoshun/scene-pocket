@@ -205,6 +205,11 @@ export function listScenes(projectId: string): Promise<Scene[]> {
   return request<Scene[]>(`/api/projects/${projectId}/scenes`);
 }
 
+// シーンサムネイル（バックエンドが MinIO から中継する JPEG）
+export function sceneThumbnailUrl(projectId: string, sceneId: string): string {
+  return `/api/projects/${projectId}/scenes/${sceneId}/thumbnail`;
+}
+
 // ジョブ進捗の SSE 配信を開く（イベント: progress / done / error）
 export function openJobEvents(jobId: string): EventSource {
   return new EventSource(`/api/jobs/${jobId}/events`);
