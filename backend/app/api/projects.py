@@ -8,7 +8,14 @@ from sqlalchemy import select
 
 from app.api.deps import DbSession, DispatcherDep, StorageDep
 from app.models import Job, JobStatus, Project, Scene, SceneAnalysis, Video, VideoStatus
-from app.schemas import AnalyzeOut, ProjectCreate, ProjectOut, UploadOut, VideoOut
+from app.schemas import (
+    AnalyzeOut,
+    ProjectCreate,
+    ProjectOut,
+    ProjectUpdate,
+    UploadOut,
+    VideoOut,
+)
 from app.schemas.project import SceneOut
 from shared.constants import TASK_ANALYZE_VIDEO
 
@@ -41,6 +48,17 @@ def create_project(body: ProjectCreate, session: DbSession) -> Project:
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(project_id: uuid.UUID, session: DbSession) -> Project:
     return _get_project(session, project_id)
+
+
+@router.patch("/{project_id}", response_model=ProjectOut)
+def rename_project(
+    project_id: uuid.UUID, body: ProjectUpdate, session: DbSession
+) -> Project:
+    project = _get_project(session, project_id)
+    project.name = body.name
+    session.commit()
+    session.refresh(project)
+    return project
 
 
 @router.delete("/{project_id}", status_code=204)

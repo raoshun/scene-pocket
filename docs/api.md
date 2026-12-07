@@ -37,6 +37,7 @@ FastAPI
 | GET | `/api/projects` | プロジェクト一覧 |
 | POST | `/api/projects` | プロジェクト作成 |
 | GET | `/api/projects/{id}` | プロジェクト詳細 |
+| PATCH | `/api/projects/{id}` | プロジェクト名前変更 |
 | DELETE | `/api/projects/{id}` | プロジェクト削除 |
 | POST | `/api/projects/{id}/upload` | 動画アップロード |
 | POST | `/api/projects/{id}/analyze` | AI解析開始 |

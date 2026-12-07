@@ -5,6 +5,7 @@ from app.schemas.project import (
     AnalyzeOut,
     ProjectCreate,
     ProjectOut,
+    ProjectUpdate,
     UploadOut,
     VideoOut,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "JobOut",
     "ProjectCreate",
     "ProjectOut",
+    "ProjectUpdate",
     "UploadOut",
     "VideoOut",
 ]

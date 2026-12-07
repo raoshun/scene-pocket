@@ -31,6 +31,15 @@ class TestProjects:
     def test_name_required(self, client):
         assert client.post("/api/projects", json={"name": ""}).status_code == 422
 
+    def test_rename(self, client):
+        pid = _create_project(client)
+        resp = client.patch(f"/api/projects/{pid}", json={"name": "おでかけ"})
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "おでかけ"
+        # 空名は拒否、存在しないプロジェクトは404
+        assert client.patch(f"/api/projects/{pid}", json={"name": ""}).status_code == 422
+        assert client.patch(f"/api/projects/{uuid.uuid4()}", json={"name": "x"}).status_code == 404
+
     def test_not_found(self, client):
         assert client.get(f"/api/projects/{uuid.uuid4()}").status_code == 404
 
