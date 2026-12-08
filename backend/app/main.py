@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import edit_plans as edit_plans_api
 from app.api import jobs as jobs_api
 from app.api import projects as projects_api
 from app.core.config import get_settings
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(projects_api.router)
+    app.include_router(edit_plans_api.router)
     app.include_router(jobs_api.router)
 
     @app.get("/healthz")
