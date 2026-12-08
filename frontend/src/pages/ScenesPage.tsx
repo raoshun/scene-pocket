@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { listScenes, type Scene } from "../api/client";
+import { createEditPlan, listScenes, type Scene } from "../api/client";
 import { formatDuration } from "../lib/format";
 import { CARD, PAGE_PADDING, PRIMARY_BTN, SECONDARY_BTN } from "../lib/styles";
 
@@ -10,6 +10,7 @@ export default function ScenesPage() {
   const [scenes, setScenes] = useState<Scene[] | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!projectId) return;
@@ -119,11 +120,24 @@ export default function ScenesPage() {
           </p>
           <button
             type="button"
-            className={`${PRIMARY_BTN} ${scenes?.length ? "" : "opacity-50"}`}
-            disabled={!scenes?.length}
-            onClick={() => projectId && navigate(`/projects/${projectId}/result`)}
+            className={`${PRIMARY_BTN} ${scenes?.length && !submitting ? "" : "opacity-50"}`}
+            disabled={!scenes?.length || submitting}
+            onClick={async () => {
+              if (!projectId) return;
+              setSubmitting(true);
+              setError(null);
+              try {
+                const accepted = await createEditPlan(projectId, 60, "auto", {
+                  excludedSceneIds: Array.from(excluded),
+                });
+                navigate(`/projects/${projectId}/jobs/${accepted.job_id}`);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+                setSubmitting(false);
+              }
+            }}
           >
-            動画を再生成
+            {submitting ? "送信中…" : "この内容で動画を生成"}
           </button>
         </div>
       </div>

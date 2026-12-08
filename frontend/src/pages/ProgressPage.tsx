@@ -14,14 +14,16 @@ const STEPS = [
 ] as const;
 
 // ワーカー/パイプラインのステップ名 → 表示ステップの番号
-function stepIndexFromJob(job: Job): number {
+// isRender（自動編集ジョブ）は解析ステップまで完了済みのため 5〜6 番目から始まる
+function stepIndexFromJob(job: Job, isRender: boolean): number {
   if (job.status === "succeeded") return STEPS.length - 1;
   const step = job.step ?? "";
+  if (step.includes("編集プラン")) return 4;
+  if (step.includes("動画生成")) return 5;
+  if (isRender) return job.status === "queued" ? 4 : 5;
   if (step.includes("メタデータ") || step.includes("サムネイル")) return 1;
   if (step.includes("シーン検出")) return 2;
   if (step.includes("シーン解析") || step.includes("音声")) return 3;
-  if (step.includes("プラン")) return 4;
-  if (step.includes("生成") || step.includes("書き出し") || step.includes("レンダ")) return 5;
   return job.status === "queued" ? 0 : 1;
 }
 
@@ -82,15 +84,17 @@ export default function ProgressPage() {
     };
   }, [jobId, navigate, projectId]);
 
-  // 解析完了時はシーン確認画面へ進む
+  // 完了時の遷移先はジョブ種別による（解析→シーン確認、自動編集→完成動画）
+  const isRender = job?.task_name === "worker.render_video";
   useEffect(() => {
     if (job?.status === "succeeded" && !navigatedRef.current && projectId) {
       navigatedRef.current = true;
-      navigate(`/projects/${projectId}/scenes`, { replace: true });
+      const to = isRender ? `/projects/${projectId}/result` : `/projects/${projectId}/scenes`;
+      navigate(to, { replace: true });
     }
-  }, [job, navigate, projectId]);
+  }, [job, isRender, navigate, projectId]);
 
-  const active = job ? stepIndexFromJob(job) : 0;
+  const active = job ? stepIndexFromJob(job, isRender) : 0;
   const failed = job?.status === "failed" || job?.status === "cancelled";
 
   return (
@@ -101,7 +105,9 @@ export default function ProgressPage() {
         </Link>
       </header>
 
-      <h1 className="text-lg font-bold">{failed ? "処理に失敗しました" : "編集しています"}</h1>
+      <h1 className="text-lg font-bold">
+        {failed ? "処理に失敗しました" : isRender ? "動画を生成しています" : "編集しています"}
+      </h1>
 
       <div className="mt-4 h-3 w-full overflow-hidden rounded-full bg-gray-200">
         <div
