@@ -1,6 +1,6 @@
 """AIモデル・パイプライン設定（config/models.yaml）の読み込み。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -25,10 +25,24 @@ class PipelineConfig:
 
 
 @dataclass(frozen=True)
+class PlannerConfig:
+    """編集プラン生成 LLM の設定（models.planner セクション）。"""
+
+    provider: str = "ollama"
+    # provider=openai のときのベースURL（/chat/completions の手前まで）
+    base_url: str = ""
+    model: str = "gpt-oss:120b-cloud"
+    timeout_seconds: int = 120
+    temperature: float = 0.2
+    max_tokens: int = 4096
+
+
+@dataclass
 class WorkerConfig:
     vision: VisionConfig
     pipeline: PipelineConfig
     transcription_enabled: bool = False
+    planner: PlannerConfig = field(default_factory=PlannerConfig)
 
 
 def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
@@ -37,6 +51,7 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
     vision_raw = raw.get("models", {}).get("vision", {})
     pipeline_raw = raw.get("pipeline", {})
     whisper_raw = raw.get("models", {}).get("transcription", {})
+    planner_raw = raw.get("models", {}).get("planner", {})
     return WorkerConfig(
         vision=VisionConfig(
             model=vision_raw.get("model", "gemma4:e4b"),
@@ -52,4 +67,12 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
             ),
         ),
         transcription_enabled=bool(whisper_raw.get("enabled", False)),
+        planner=PlannerConfig(
+            provider=str(planner_raw.get("provider", "ollama")),
+            base_url=str(planner_raw.get("base_url", "")),
+            model=str(planner_raw.get("model", "gpt-oss:120b-cloud")),
+            timeout_seconds=int(planner_raw.get("timeout_seconds", 120)),
+            temperature=float(planner_raw.get("temperature", 0.2)),
+            max_tokens=int(planner_raw.get("max_tokens", 4096)),
+        ),
     )

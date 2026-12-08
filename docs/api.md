@@ -43,11 +43,19 @@ FastAPI
 | POST | `/api/projects/{id}/analyze` | AI解析開始 |
 | GET | `/api/projects/{id}/scenes` | シーン一覧 |
 | PATCH | `/api/projects/{id}/scenes/{scene_id}` | シーン編集 |
-| POST | `/api/projects/{id}/edit-plans` | 編集プラン生成 |
-| POST | `/api/projects/{id}/render` | 動画生成 |
+| POST | `/api/projects/{id}/edit-plans` | 編集プラン生成開始（そのまま動画生成タスクも投入） |
+| GET | `/api/projects/{id}/edit-plans` | 編集プラン一覧（セグメントと再生成結果を含む） |
+| GET | `/api/render-outputs/{output_id}/video` | 完成動画の中継配信（Range指定によるシーク対応） |
 | GET | `/api/jobs/{job_id}` | ジョブ状況 |
 | GET | `/api/jobs/{job_id}/events` | SSE進捗通知 |
-| GET | `/api/projects/{id}/output` | 完成動画情報 |
+
+### 編集プラン生成のリクエスト
+
+`POST /api/projects/{id}/edit-plans` は `target_duration`（秒）、`editing_style`（auto / highlight / dialogue / kids / pets）、`excluded_scene_ids`（シーン一覧で見送り指定したシーン）を受け取る。`excluded_scene_ids` に含まれるシーンはLLMへの入力から除外される。プラン生成と動画生成は1つのCeleryタスク（`worker.render_video`）で連続実行され、進捗はSSEでジョブに紐づいて通知される。
+
+### 完成動画の配信
+
+MinIOのURLは署名付きで期限があるため、ブラウザへは恒久的な中継URLを返す。中継APIはMinIOから取得して返し、`Range` ヘッダー付きのリクエストには `206 Partial Content` で応答してシークを可能にする。生成中の動画へのアクセスは404とする。
 
 ## 3. アップロードについて
 

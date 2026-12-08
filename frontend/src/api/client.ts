@@ -54,6 +54,44 @@ export interface AnalyzeResult {
   video_id: string;
 }
 
+export type EditingStyle = "auto" | "highlight" | "flow";
+export type RenderOutputStatus = "queued" | "rendering" | "completed" | "failed";
+
+export interface EditSegment {
+  id: string;
+  order_index: number;
+  scene_id: string | null;
+  source_start: number;
+  source_end: number;
+  output_duration: number;
+  reason: string | null;
+}
+
+export interface RenderOutput {
+  id: string;
+  status: RenderOutputStatus;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface EditPlan {
+  id: string;
+  video_id: string;
+  target_duration: number;
+  editing_style: EditingStyle;
+  model_name: string | null;
+  created_at: string;
+  segments: EditSegment[];
+  render_output: RenderOutput | null;
+}
+
+export interface EditPlanAccepted {
+  job_id: string;
+  edit_plan_id: string;
+}
+
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 // iOS のブラウザは、アイドル後の 1 本目のリクエストが古い keep-alive
@@ -203,6 +241,33 @@ export function getJob(jobId: string): Promise<Job> {
 
 export function listScenes(projectId: string): Promise<Scene[]> {
   return request<Scene[]>(`/api/projects/${projectId}/scenes`);
+}
+
+// 編集プラン生成＋動画生成のジョブを投入する（自動編集）
+export function createEditPlan(
+  projectId: string,
+  targetDuration: number,
+  editingStyle: EditingStyle = "auto",
+  options?: { excludedSceneIds?: string[] },
+): Promise<EditPlanAccepted> {
+  return request<EditPlanAccepted>(`/api/projects/${projectId}/edit-plans`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      target_duration: targetDuration,
+      editing_style: editingStyle,
+      excluded_scene_ids: options?.excludedSceneIds ?? [],
+    }),
+  });
+}
+
+export function listEditPlans(projectId: string): Promise<EditPlan[]> {
+  return request<EditPlan[]>(`/api/projects/${projectId}/edit-plans`);
+}
+
+// レンダリング済み動画をサーバー経由で再生するための URL
+export function renderVideoUrl(outputId: string): string {
+  return `/api/render-outputs/${outputId}/video`;
 }
 
 // ジョブ進捗の SSE 配信を開く（イベント: progress / done / error）
