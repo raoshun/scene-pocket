@@ -1,11 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  acquireScreenWakeLock,
-  analyzeProject,
-  createProject,
-  uploadVideo,
-} from "../api/client";
+import { acquireScreenWakeLock, analyzeProject, type Video } from "../api/client";
+import { VideoUpload, type UploadSnapshot } from "../api/videoUpload";
 import { formatBytes, formatDuration } from "../lib/format";
 import { CARD, PAGE_PADDING, PRIMARY_BTN } from "../lib/styles";
 
@@ -22,15 +18,18 @@ interface LocationState {
   defaultName?: string;
 }
 
-// 動画要素のメタデータ（長さ・解像度）をローカルから読む
-function useVideoMeta(file: File | null) {
-  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+const IDLE_SUBSCRIBE = () => {};
+const IDLE_SNAPSHOT: UploadSnapshot = { status: "uploading", percent: 0, error: null };
+const getIdleSnapshot = () => IDLE_SNAPSHOT;
+
+// アップロードと読み合いにならないよう、長さと解像度はプレビューを開いたときだけ読む
+function useVideoMeta(objectUrl: string | null) {
   const [meta, setMeta] = useState<{ duration: number; width: number; height: number } | null>(
     null,
   );
 
   useEffect(() => {
-    if (!url) return;
+    if (!objectUrl) return;
     const video = document.createElement("video");
     video.preload = "metadata";
     const onLoaded = () => {
@@ -41,64 +40,114 @@ function useVideoMeta(file: File | null) {
       });
     };
     video.addEventListener("loadedmetadata", onLoaded);
-    video.src = url;
+    video.src = objectUrl;
     return () => {
       video.removeEventListener("loadedmetadata", onLoaded);
-      URL.revokeObjectURL(url);
     };
-  }, [url]);
+  }, [objectUrl]);
 
-  return { url, meta };
+  return meta;
 }
 
 export default function UploadPage() {
   const navigate = useNavigate();
   const state = (useLocation().state ?? {}) as LocationState;
   const file = state.file ?? null;
-  const { url, meta } = useVideoMeta(file);
+  const defaultName = state.defaultName ?? "";
 
-  const [name, setName] = useState(state.defaultName ?? "");
+  const [task, setTask] = useState<VideoUpload | null>(null);
+  const subscribeUpload = useCallback(
+    (listener: () => void) => (task ? task.subscribe(listener) : IDLE_SUBSCRIBE),
+    [task],
+  );
+  const snapshot = useSyncExternalStore(
+    subscribeUpload,
+    task ? task.getSnapshot : getIdleSnapshot,
+  );
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const meta = useVideoMeta(previewUrl);
+
+  const [name, setName] = useState(defaultName);
   const [targetSeconds, setTargetSeconds] = useState(30);
   const [customSeconds, setCustomSeconds] = useState("");
   const [style, setStyle] = useState<Style>("auto");
   const [keepAudio, setKeepAudio] = useState(true);
 
-  const [busy, setBusy] = useState(false);
-  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // リトライ時に前の試行で作ったプロジェクトを再利用する（空プロジェクトの残骸を防ぐ）
-  const projectRef = useRef<{ id: string } | null>(null);
+
+  // この画面を開いた時点で転送を始め、設定を入力している時間と重ねる
+  useEffect(() => {
+    if (!file) {
+      navigate("/", { replace: true });
+      return;
+    }
+    const upload = VideoUpload.ensure(defaultName, file);
+    upload.cancelScheduledAbandon();
+    setTask(upload);
+    // 解析を頼まないまま画面を離れたら、転送を中止して作りかけのプロジェクトを消す
+    return () => upload.scheduleAbandon();
+  }, [file, defaultName, navigate]);
+
+  // 画面がロックされると送信は中止されるため、転送中はロックを抑止する
+  useEffect(() => {
+    if (snapshot.status !== "uploading") return;
+    let release: (() => void) | null = null;
+    let cancelled = false;
+    void acquireScreenWakeLock().then((fn) => {
+      if (cancelled) {
+        fn();
+        return;
+      }
+      release = fn;
+    });
+    return () => {
+      cancelled = true;
+      release?.();
+    };
+  }, [snapshot.status]);
 
   useEffect(() => {
-    if (!file) navigate("/", { replace: true });
-  }, [file, navigate]);
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   if (!file) return null;
 
   const resolvedTarget =
     targetSeconds === -1 ? Math.round(Number(customSeconds)) : targetSeconds;
   const canStart =
-    !busy && name.trim().length > 0 && resolvedTarget >= 5 && resolvedTarget <= 600;
+    !waiting && !!task && name.trim().length > 0 && resolvedTarget >= 5 && resolvedTarget <= 600;
 
+  const showPreview = () => {
+    if (!previewUrl) setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  // 転送は画面を開いたときに 1 度だけ始まっている。ここでは完了を待って解析を頼むだけ
   const start = async () => {
-    if (!canStart) return;
-    setBusy(true);
+    if (!canStart || !task) return;
+    setWaiting(true);
     setError(null);
-    // 画面がロックされると送信中のアップロードは中止されるため、抑止を試みる
-    const releaseWakeLock = await acquireScreenWakeLock();
+    let video: Video;
     try {
-      const project = projectRef.current ?? (await createProject(name.trim()));
-      projectRef.current = project;
-      await uploadVideo(project.id, file, setUploadPercent);
-      const result = await analyzeProject(project.id);
-      navigate(`/projects/${project.id}/jobs/${result.job_id}`, { replace: true });
+      video = await task.waitUntilUploaded();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "開始に失敗しました");
-      setBusy(false);
-    } finally {
-      releaseWakeLock();
+      setError(e instanceof Error ? e.message : "動画の送信を完了できませんでした");
+      setWaiting(false);
+      return;
+    }
+    try {
+      task.markAnalysisStarted();
+      const result = await analyzeProject(video.project_id);
+      navigate(`/projects/${video.project_id}/jobs/${result.job_id}`, { replace: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "解析の開始に失敗しました");
+      setWaiting(false);
     }
   };
+
+  const uploaded = snapshot.status === "done";
 
   return (
     <main className={`mx-auto min-h-dvh max-w-md ${PAGE_PADDING} pb-10`}>
@@ -108,9 +157,61 @@ export default function UploadPage() {
         </Link>
       </header>
 
-      <div className="overflow-hidden rounded-2xl bg-black">
-        {url && <video src={url} controls playsInline className="max-h-64 w-full" />}
-      </div>
+      {previewUrl ? (
+        <div className="overflow-hidden rounded-2xl bg-black">
+          <video src={previewUrl} controls playsInline className="max-h-64 w-full" />
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-gray-100 px-4 py-6 text-center">
+          <p className="text-sm text-gray-600">プレビューはまだ読み込んでいません</p>
+          <button
+            type="button"
+            onClick={showPreview}
+            className="mt-3 rounded-full bg-white px-4 py-2 text-sm font-medium text-indigo-700 ring-1 ring-gray-300 active:bg-gray-50"
+          >
+            プレビューを見る
+          </button>
+        </div>
+      )}
+
+      <section className={`${CARD} mt-4 p-4`}>
+        <h2 className="text-sm font-semibold text-gray-700">動画の送信</h2>
+        {snapshot.status === "failed" ? (
+          <>
+            <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {snapshot.error}
+            </p>
+            <button
+              type="button"
+              onClick={() => task?.retry()}
+              className={`${PRIMARY_BTN} mt-3`}
+            >
+              最初から送り直す
+            </button>
+          </>
+        ) : uploaded ? (
+          <p className="mt-2 text-sm text-gray-600">
+            {formatBytes(file.size)} の送信が終わりました。「編集を開始」で解析を始めます。
+          </p>
+        ) : (
+          <>
+            <div className="mt-2 flex items-center justify-between text-sm text-gray-700">
+              <span>{snapshot.percent > 0 ? "動画を転送中…" : "転送を準備中…"}</span>
+              <span className="tabular-nums text-gray-500">{snapshot.percent}%</span>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200">
+              <div
+                className="h-full rounded-full bg-indigo-600 transition-all"
+                style={{ width: `${snapshot.percent}%` }}
+              />
+            </div>
+            <p className="mt-2 text-xs text-gray-500">
+              設定を入力している間にサーバーへ送ります。送信が終わるまでこの画面を開いたままにして
+              ください（画面をロックしたりホームへ戻ると中止されます）。
+            </p>
+          </>
+        )}
+      </section>
 
       <section className={`${CARD} mt-4 p-4`}>
         <h2 className="text-sm font-semibold text-gray-700">動画情報</h2>
@@ -121,7 +222,7 @@ export default function UploadPage() {
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-500">長さ</dt>
-            <dd>{formatDuration(meta?.duration)}</dd>
+            <dd>{previewUrl ? formatDuration(meta?.duration) : "プレビューを読むと表示"}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-500">解像度</dt>
@@ -132,12 +233,6 @@ export default function UploadPage() {
             <dd>{formatBytes(file.size)}</dd>
           </div>
         </dl>
-        {file.size > 100 * 1024 * 1024 && (
-          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
-            ファイルが大きいためアップロードに数分かかることがあります。
-            完了までこの画面を開いたままにしてください（画面ロックやアプリ切り替えで中断されます）。
-          </p>
-        )}
       </section>
 
       <section className={`${CARD} mt-4 p-4`}>
@@ -233,12 +328,17 @@ export default function UploadPage() {
       )}
 
       <button type="button" onClick={start} disabled={!canStart} className={`${PRIMARY_BTN} mt-6`}>
-        {busy
-          ? uploadPercent !== null && uploadPercent < 100
-            ? `アップロード中… ${uploadPercent}%`
-            : "解析を準備中…"
+        {waiting
+          ? uploaded
+            ? "解析を準備中…"
+            : "送信完了を待っています…"
           : "編集を開始"}
       </button>
+      {!uploaded && !waiting && (
+        <p className="mt-2 text-center text-xs text-gray-500">
+          サーバーへの送信が終わってから解析を始めます
+        </p>
+      )}
     </main>
   );
 }
