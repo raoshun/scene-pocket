@@ -3,7 +3,7 @@
 from celery import Celery
 
 from app.core.config import get_settings
-from shared.constants import TASK_ANALYZE_VIDEO
+from shared.constants import TASK_ANALYZE_VIDEO, TASK_RENDER_VIDEO
 
 celery_app = Celery(
     "scene-pocket-worker",
@@ -20,7 +20,10 @@ celery_app.conf.update(
 )
 
 # タスク名は shared/constants で共有する（API側の send_task と一致させる）
-celery_app.conf.task_routes = {TASK_ANALYZE_VIDEO: {"queue": "default"}}
+celery_app.conf.task_routes = {
+    TASK_ANALYZE_VIDEO: {"queue": "default"},
+    TASK_RENDER_VIDEO: {"queue": "default"},
+}
 
 # ワーカー起動時に登録するタスクモジュール
-celery_app.conf.imports = ("worker.tasks.analyze_video",)
+celery_app.conf.imports = ("worker.tasks.analyze_video", "worker.tasks.render_video")
