@@ -164,3 +164,32 @@ def test_シーンがなければエラー(session, storage, progress, video, pl
     )
     with pytest.raises(ValueError):
         pipeline.run(plan.id, progress)
+
+
+def test_除外したシーンはプラン生成に使わない(
+    session, storage, progress, video, scenes, plan, fake_media
+):
+    raw = json.dumps(
+        {
+            "segments": [
+                {
+                    "scene_id": str(scenes[0].id),
+                    "start_seconds": 1.0,
+                    "end_seconds": 5.0,
+                    "reason": "冒頭",
+                }
+            ]
+        }
+    )
+    planner = FakePlanner(raw)
+    pipeline = AutoEditPipeline(
+        session=session, storage=storage, planner=planner, model_name="fake-model"
+    )
+
+    output = pipeline.run(
+        plan.id, progress, excluded_scene_ids=[str(scenes[1].id)]
+    )
+
+    assert output.status == RenderStatus.COMPLETED
+    assert "シーン0" in planner.prompts[0]
+    assert "シーン1" not in planner.prompts[0]

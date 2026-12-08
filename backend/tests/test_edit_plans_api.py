@@ -63,10 +63,21 @@ def test_編集プラン作成でジョブが投入される(client, session, fa
     assert fake_dispatcher.sent == [
         {
             "task_name": "worker.render_video",
-            "args": {"edit_plan_id": str(plan.id)},
+            "args": {"edit_plan_id": str(plan.id), "excluded_scene_ids": []},
             "task_id": body["job_id"],
         }
     ]
+
+
+def test_見送りシーンをタスク引き数に含める(client, session, fake_dispatcher):
+    project, _ = _video(session)
+    excluded_id = str(uuid.uuid4())
+    resp = client.post(
+        f"/api/projects/{project.id}/edit-plans",
+        json={"target_duration": 30, "excluded_scene_ids": [excluded_id]},
+    )
+    assert resp.status_code == 202
+    assert fake_dispatcher.sent[0]["args"]["excluded_scene_ids"] == [excluded_id]
 
 
 def test_存在しないスタイルは422(client, session):

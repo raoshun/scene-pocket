@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 @celery_app.task(name=TASK_RENDER_VIDEO, bind=True)
 def render_video(self, payload: dict) -> str:
     edit_plan_id = uuid.UUID(payload["edit_plan_id"])
+    excluded_scene_ids = [str(x) for x in payload.get("excluded_scene_ids", [])]
     job_id = _parse_job_id(self.request.id)
     progress = ProgressReporter(job_id)
     progress.begin()
@@ -40,7 +41,9 @@ def render_video(self, payload: dict) -> str:
                 planner=planner,
                 model_name=config.planner.model,
             )
-            output = pipeline.run(edit_plan_id, progress)
+            output = pipeline.run(
+                edit_plan_id, progress, excluded_scene_ids=excluded_scene_ids
+            )
         progress.succeed()
         return str(output.id)
     except Exception as exc:  # 失敗はJobへ記録して再raiseする

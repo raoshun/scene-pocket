@@ -12,6 +12,9 @@ from app.models import RenderStatus
 class EditPlanCreate(BaseModel):
     target_duration: float = Field(gt=0, le=3600, description="完成動画の目標秒数")
     editing_style: Literal["auto", "highlight", "flow"] = "auto"
+    excluded_scene_ids: list[uuid.UUID] = Field(
+        default_factory=list, description="生成に使わないシーン（採用で見送ったシーン）"
+    )
 
 
 class EditPlanAccepted(BaseModel):
@@ -22,6 +25,7 @@ class EditPlanAccepted(BaseModel):
 class EditSegmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: uuid.UUID
     order_index: int
     scene_id: uuid.UUID | None
     source_start: float

@@ -66,7 +66,12 @@ def create_edit_plan(
     session.commit()
 
     dispatcher.send(
-        TASK_RENDER_VIDEO, {"edit_plan_id": str(plan.id)}, str(job.id)
+        TASK_RENDER_VIDEO,
+        {
+            "edit_plan_id": str(plan.id),
+            "excluded_scene_ids": [str(scene_id) for scene_id in body.excluded_scene_ids],
+        },
+        str(job.id),
     )
     return EditPlanAccepted(job_id=job.id, edit_plan_id=plan.id)
 

@@ -39,7 +39,12 @@ class AutoEditPipeline:
         self._planner = planner
         self._model_name = model_name
 
-    def run(self, edit_plan_id, progress: ProgressReporter) -> RenderOutput:
+    def run(
+        self,
+        edit_plan_id,
+        progress: ProgressReporter,
+        excluded_scene_ids: list[str] | None = None,
+    ) -> RenderOutput:
         plan = self._session.get(EditPlan, edit_plan_id)
         if plan is None:
             raise ValueError(f"編集プランが見つかりません: {edit_plan_id}")
@@ -49,7 +54,7 @@ class AutoEditPipeline:
 
         progress.step(5, "編集プラン生成")
         plan_data, raw = EditPlanPipeline(self._planner, self._model_name).generate(
-            self._build_request(plan, video)
+            self._build_request(plan, video, set(excluded_scene_ids or []))
         )
         self._save_segments(plan, plan_data, raw)
         progress.step(
@@ -60,7 +65,9 @@ class AutoEditPipeline:
 
     # --- プラン生成 -------------------------------------------------
 
-    def _build_request(self, plan: EditPlan, video: Video) -> PlannerInput:
+    def _build_request(
+        self, plan: EditPlan, video: Video, excluded_ids: set[str]
+    ) -> PlannerInput:
         scenes = self._session.scalars(
             select(Scene)
             .where(Scene.video_id == video.id)
@@ -76,6 +83,7 @@ class AutoEditPipeline:
                 event_value=scene.analysis.event_value if scene.analysis else None,
             )
             for scene in scenes
+            if str(scene.id) not in excluded_ids
         ]
         if not cues:
             raise ValueError("解析済みシーンがありません")
