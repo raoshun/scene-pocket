@@ -180,19 +180,34 @@ export async function acquireScreenWakeLock(): Promise<() => void> {
 }
 
 // XHR で動画をアップロードする（fetch ではアップロード進捗が取れないため）
+// signal を渡すと送信の途中で中止できる。中止した場合は AbortError を返す。
 export function uploadVideo(
   projectId: string,
   file: File,
   onProgress?: (percent: number) => void,
+  options?: { signal?: AbortSignal },
 ): Promise<Video> {
+  const signal = options?.signal;
+
   return new Promise((resolve, reject) => {
     let retried = false;
+    let aborted = false;
+
+    let current: XMLHttpRequest | null = null;
+
+    const onAbort = () => {
+      aborted = true;
+      current?.abort();
+      reject(new DOMException("アップロードを中止しました", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     const send = () => {
       const form = new FormData();
       form.append("file", file, file.name);
 
       const xhr = new XMLHttpRequest();
+      current = xhr;
       xhr.open("POST", `/api/projects/${projectId}/upload`);
       xhr.responseType = "json";
       xhr.upload.onprogress = (e) => {
@@ -201,6 +216,7 @@ export function uploadVideo(
         }
       };
       xhr.onload = () => {
+        signal?.removeEventListener("abort", onAbort);
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve((xhr.response as { video: Video }).video);
           return;
@@ -210,23 +226,40 @@ export function uploadVideo(
         reject(new Error(detail || `アップロードに失敗しました（HTTP ${xhr.status}）`));
       };
       xhr.onerror = () => {
+        if (aborted) {
+          return;
+        }
         // 古い keep-alive 接続に当たった可能性があるので 1 度だけ送信からやり直す
         if (!retried) {
           retried = true;
           setTimeout(send, NETWORK_RETRY_DELAY_MS);
           return;
         }
+        signal?.removeEventListener("abort", onAbort);
         reject(
           new Error(
             "アップロードの転送が途切れました。この画面を開いたまま（画面をロックせず）もう一度お試しください",
           ),
         );
       };
+      xhr.onabort = () => {
+        // abort() 自身が起こすイベント。signal 側の reject に任せる
+        signal?.removeEventListener("abort", onAbort);
+        reject(new DOMException("アップロードを中止しました", "AbortError"));
+      };
       xhr.send(form);
     };
 
+    if (signal?.aborted) {
+      reject(new DOMException("アップロードを中止しました", "AbortError"));
+      return;
+    }
     send();
   });
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 export function analyzeProject(projectId: string): Promise<AnalyzeResult> {
