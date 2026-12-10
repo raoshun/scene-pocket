@@ -7,7 +7,16 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from sqlalchemy import select
 
 from app.api.deps import DbSession, DispatcherDep, StorageDep
-from app.models import Job, JobStatus, Project, Scene, SceneAnalysis, Video, VideoStatus
+from app.models import (
+    AudioAnalysis,
+    Job,
+    JobStatus,
+    Project,
+    Scene,
+    SceneAnalysis,
+    Video,
+    VideoStatus,
+)
 from app.schemas import (
     AnalyzeOut,
     ProjectCreate,
@@ -18,6 +27,7 @@ from app.schemas import (
 )
 from app.schemas.project import SceneOut
 from shared.constants import TASK_ANALYZE_VIDEO
+from shared.transcripts import transcript_for_range
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -169,6 +179,7 @@ def list_scenes(project_id: uuid.UUID, session: DbSession) -> list[SceneOut]:
         )
         .order_by(Scene.video_id, Scene.index)
     ).all()
+    segments_by_video = _audio_segments_by_video(session, project_id)
     return [
         SceneOut(
             id=scene.id,
@@ -179,6 +190,30 @@ def list_scenes(project_id: uuid.UUID, session: DbSession) -> list[SceneOut]:
             description=analysis.description if analysis else None,
             event_value=analysis.event_value if analysis else None,
             confidence=analysis.confidence if analysis else None,
+            transcript=transcript_for_range(
+                segments_by_video.get(scene.video_id, []),
+                scene.start_seconds,
+                scene.end_seconds,
+            )
+            or None,
         )
         for scene, analysis in rows
     ]
+
+
+def _audio_segments_by_video(
+    session, project_id: uuid.UUID
+) -> dict[uuid.UUID, list[dict]]:
+    """動画ごとの最新の文字起こし発話を一括取得する。"""
+    rows = session.execute(
+        select(AudioAnalysis.video_id, AudioAnalysis.segments, AudioAnalysis.created_at)
+        .where(AudioAnalysis.video_id.in_(
+            select(Video.id).where(Video.project_id == project_id)
+        ))
+    ).all()
+    latest: dict[uuid.UUID, tuple] = {}
+    for video_id, segments, created_at in rows:
+        current = latest.get(video_id)
+        if current is None or created_at >= current[1]:
+            latest[video_id] = (segments, created_at)
+    return {video_id: segments for video_id, (segments, _) in latest.items()}

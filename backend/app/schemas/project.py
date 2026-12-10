@@ -59,3 +59,4 @@ class SceneOut(BaseModel):
     description: str | None = None
     event_value: int | None = None
     confidence: float | None = None
+    transcript: str | None = None
