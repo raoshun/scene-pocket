@@ -30,5 +30,9 @@ models:
 
   transcription:
     provider: faster-whisper
-    model: configurable-whisper
+    model: small            # tiny / base / small / medium
+    device: auto            # auto / cpu / cuda
+    compute_type: int8      # int8 / float16
+    language: ja
+    vad_filter: true
 ```

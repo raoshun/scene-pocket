@@ -117,6 +117,29 @@ def has_audio_stream(path: Path) -> bool:
     return any(s.get("codec_type") == "audio" for s in info.get("streams", []))
 
 
+def extract_audio_wav(video_path: Path, out_path: Path) -> Path:
+    """文字起こし用の 16kHz モノラル WAV を書き出す。"""
+    _run(
+        [
+            "ffmpeg",
+            "-v",
+            "quiet",
+            "-y",
+            "-i",
+            str(video_path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            str(out_path),
+        ]
+    )
+    return out_path
+
+
 def _segment_filters(index: int, segment: RenderSegment, with_audio: bool) -> list[str]:
     trim = (
         f"[0:v]trim=start={segment.start_seconds:.3f}:end={segment.end_seconds:.3f},"

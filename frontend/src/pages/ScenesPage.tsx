@@ -90,6 +90,11 @@ export default function ScenesPage() {
                       <p className="mt-1 text-sm text-gray-800">
                         {scene.description || "解析結果がありません"}
                       </p>
+                      {scene.transcript && (
+                        <p className="mt-1 text-xs italic text-gray-500 line-clamp-2">
+                          「{scene.transcript}」
+                        </p>
+                      )}
                       {scene.event_value != null && (
                         <p className="mt-1 inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700">
                           重要度 {scene.event_value}/10

@@ -47,6 +47,7 @@ export interface Scene {
   description: string | null;
   event_value: number | null;
   confidence: number | null;
+  transcript: string | null;
 }
 
 export interface AnalyzeResult {

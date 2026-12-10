@@ -114,3 +114,20 @@ def test_パイプラインは生出力も返す() -> None:
     assert returned_raw == raw
     assert plan.segments[0].scene_id == "s1"
     assert "15秒" in planner.prompts[0]
+
+
+def test_文字起こしは含まれるシーンだけプロンプトに出る() -> None:
+    from dataclasses import replace
+
+    base = _scenes()
+    scenes = [replace(base[0], transcript="ただいま"), base[1], base[2]]
+    prompt = build_prompt(PlannerInput(scenes=scenes, target_duration=10.0))
+    assert '"s": "ただいま"' in prompt
+    assert prompt.count('"s":') == 1
+    assert "大切なやりとり" in prompt
+
+
+def test_文字起こしなしではsキーも注記も出ない() -> None:
+    prompt = build_prompt(_input())
+    assert '"s":' not in prompt
+    assert "大切なやりとり" not in prompt

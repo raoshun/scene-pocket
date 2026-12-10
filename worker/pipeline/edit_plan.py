@@ -31,6 +31,8 @@ class SceneCue:
     end_seconds: float
     description: str = ""
     event_value: int | None = None
+    # シーン範囲と重なる音声文字起こし（なければ空文字）
+    transcript: str = ""
 
 
 @dataclass(frozen=True)
@@ -44,33 +46,42 @@ def build_prompt(request: PlannerInput) -> str:
     """LLMに渡す編集プラン依頼プロンプトを組み立てる。"""
     guide = STYLE_GUIDES.get(request.editing_style, STYLE_GUIDES[DEFAULT_STYLE])
     scene_lines = "\n".join(
-        json.dumps(
-            {
-                "id": scene.scene_id,
-                "i": scene.index,
-                "t": round(scene.start_seconds, 1),
-                "d": scene.description,
-                "v": scene.event_value,
-            },
-            ensure_ascii=False,
-        )
+        json.dumps(_scene_payload(scene), ensure_ascii=False)
         for scene in request.scenes
+    )
+    transcript_note = (
+        "\n- s（文字起こし）がある場合はそのときの会話を意味する。大切なやりとりが残るように意識する。"
+        if any(scene.transcript for scene in request.scenes)
+        else ""
     )
     return f"""あなたは動画編集者です。家族動画のシーン一覧から、{request.target_duration:.0f}秒前後のショートムービーを作る編集全案を提案してください。
 
 編集方針: {guide}
 
-シーン一覧 (id: シーンID, i: 通し番号, t: 開始秒, d: 内容, v: 見どころ評価1-10):
-{scene_lines}
+シーン一覧 (id: シーンID, i: 通し番号, t: 開始秒, d: 内容, v: 見どころ評価1-10, s: 文字起こし):\n{scene_lines}
 
 ルール:
 - 採用する順序どおりに segments へ並べる (再生は segments の順になる)。
 - 各セグメントは シーン開始〜終了秒の範囲内 でのみ切り出す (start_seconds/end_seconds は動画内の絶対秒)。
 - 全セグメントの合計は {request.target_duration:.0f}秒を大きく超えないようにする。
-- 1セグメントは0.5秒以上、同じシーンは基本1回だけ使う。
+- 1セグメントは0.5秒以上、同じシーンは基本1回だけ使う。{transcript_note}
 
 出力は次のJSONのみとしてください。
 {{"segments": [{{"scene_id": "...", "start_seconds": 0.0, "end_seconds": 3.0, "reason": "日本語で採択理由"}}]}}"""
+
+
+def _scene_payload(scene: SceneCue) -> dict:
+    """シーン1件分のJSONペイロード。文字起こしはあるときだけ含める。"""
+    payload: dict = {
+        "id": scene.scene_id,
+        "i": scene.index,
+        "t": round(scene.start_seconds, 1),
+        "d": scene.description,
+        "v": scene.event_value,
+    }
+    if scene.transcript:
+        payload["s"] = scene.transcript
+    return payload
 
 
 def clamp_segments(

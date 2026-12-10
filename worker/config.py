@@ -25,6 +25,23 @@ class PipelineConfig:
 
 
 @dataclass(frozen=True)
+class TranscriptionConfig:
+    """音声解析（faster-whisper）の設定（models.transcription セクション）。"""
+
+    enabled: bool = False
+    # CTranslate2 のモデル名（tiny / base / small / medium など）
+    model: str = "small"
+    # auto は GPU があれば CUDA、なければ CPU を使う
+    device: str = "auto"
+    # CPU では int8 が高速。品質重視なら float32
+    compute_type: str = "int8"
+    # 言語を固定すると精度と速度が安定する。None で自動検出
+    language: str | None = None
+    # 無音を飛ばして幻聴的な誤出力を減らす
+    vad_filter: bool = True
+
+
+@dataclass(frozen=True)
 class PlannerConfig:
     """編集プラン生成 LLM の設定（models.planner セクション）。"""
 
@@ -41,7 +58,7 @@ class PlannerConfig:
 class WorkerConfig:
     vision: VisionConfig
     pipeline: PipelineConfig
-    transcription_enabled: bool = False
+    transcription: TranscriptionConfig = field(default_factory=TranscriptionConfig)
     planner: PlannerConfig = field(default_factory=PlannerConfig)
 
 
@@ -66,7 +83,14 @@ def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
                 pipeline_raw.get("scene_detect_threshold", 27.0)
             ),
         ),
-        transcription_enabled=bool(whisper_raw.get("enabled", False)),
+        transcription=TranscriptionConfig(
+            enabled=bool(whisper_raw.get("enabled", False)),
+            model=str(whisper_raw.get("model", "small")),
+            device=str(whisper_raw.get("device", "auto")),
+            compute_type=str(whisper_raw.get("compute_type", "int8")),
+            language=whisper_raw.get("language") or None,
+            vad_filter=bool(whisper_raw.get("vad_filter", True)),
+        ),
         planner=PlannerConfig(
             provider=str(planner_raw.get("provider", "ollama")),
             base_url=str(planner_raw.get("base_url", "")),

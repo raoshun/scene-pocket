@@ -5,7 +5,15 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.api import jobs as jobs_module
-from app.models import Job, JobStatus, Scene, SceneAnalysis, Video, VideoStatus
+from app.models import (
+    AudioAnalysis,
+    Job,
+    JobStatus,
+    Scene,
+    SceneAnalysis,
+    Video,
+    VideoStatus,
+)
 
 
 def _create_project(client) -> str:
@@ -227,12 +235,51 @@ class TestScenes:
         )
         session.commit()
 
+        session.add(
+            AudioAnalysis(
+                video_id=video.id,
+                language="ja",
+                model_name="small",
+                segments=[
+                    {"start": 1.0, "end": 3.0, "text": "じゃあ行こう"},
+                    {"start": 40.0, "end": 43.0, "text": "他の区間の発話"},
+                ],
+            )
+        )
+        session.commit()
+
         resp = client.get(f"/api/projects/{pid}/scenes")
         assert resp.status_code == 200
         scenes = resp.json()
         assert len(scenes) == 1
         assert scenes[0]["description"] == "公園で遊ぶ子ども"
         assert scenes[0]["event_value"] == 8
+        assert scenes[0]["transcript"] == "じゃあ行こう"
+
+    def test_scenes_transcript_none_without_audio_analysis(self, client, session):
+        pid = _create_project(client)
+        video = Video(
+            project_id=uuid.UUID(pid),
+            original_filename="a.mov",
+            storage_key="x",
+            mime_type="video/mp4",
+        )
+        session.add(video)
+        session.flush()
+        session.add(
+            Scene(
+                video_id=video.id,
+                index=0,
+                start_seconds=0.0,
+                end_seconds=5.0,
+                thumbnail_key=None,
+            )
+        )
+        session.commit()
+
+        resp = client.get(f"/api/projects/{pid}/scenes")
+        assert resp.status_code == 200
+        assert resp.json()[0]["transcript"] is None
 
     def test_scenes_empty(self, client):
         pid = _create_project(client)
