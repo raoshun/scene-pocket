@@ -13,12 +13,13 @@ models:
     #   model: gemma4:e4b   # テキスト専用モデルは画像を受け取れない
     # 1シーンから抽出する代表フレーム数
     frames_per_scene: 4
-    timeout_seconds: 120
+    # ローカルLLMの推論は待たされることがあるため長めに取る（1リクエストあたり）
+    timeout_seconds: 600
 
   planner:
     provider: ollama
     model: gpt-oss:120b-cloud
-    timeout_seconds: 120
+    timeout_seconds: 600
 
   transcription:
     provider: faster-whisper

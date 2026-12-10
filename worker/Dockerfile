@@ -22,5 +22,7 @@ RUN pip install --no-cache-dir -r /srv/requirements-dev.txt
 COPY backend/app /srv/app
 COPY shared /srv/shared
 COPY worker /srv/worker
+# config/models.yaml の読み込みテスト用（運用時は /config へボリュームマウントする）
+COPY config /srv/config
 
 CMD ["celery", "-A", "worker.celery_app", "worker", "--loglevel=info"]
