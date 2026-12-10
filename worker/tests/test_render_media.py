@@ -64,3 +64,15 @@ def test_区間がなければエラー(tmp_path, captured):
     with pytest.raises(ValueError):
         media.render_concat(Path("s.mov"), [], tmp_path / "out.mp4")
     assert captured == []
+
+
+def test_文字起こし用WAVは16kHzモノラルで書き出す(tmp_path, captured):
+    out = tmp_path / "audio.wav"
+    media.extract_audio_wav(Path("source.mov"), out)
+
+    cmd = captured[0]
+    assert "-vn" in cmd
+    assert cmd[cmd.index("-ac") + 1] == "1"
+    assert cmd[cmd.index("-ar") + 1] == "16000"
+    assert cmd[cmd.index("-c:a") + 1] == "pcm_s16le"
+    assert cmd[-1] == str(out)

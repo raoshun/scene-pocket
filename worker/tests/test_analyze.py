@@ -4,8 +4,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Scene, SceneAnalysis, Video, VideoStatus
-from worker.config import WorkerConfig
+from app.models import AudioAnalysis, Scene, SceneAnalysis, Video, VideoStatus
+from worker.analyzers.transcription import Transcription, TranscriptSegment
+from worker.config import TranscriptionConfig, WorkerConfig
 from worker.pipeline import media as media_module
 from worker.pipeline import scenes as scenes_module
 from worker.pipeline.analyze import AnalyzePipeline
@@ -128,3 +129,116 @@ def test_カット検出なしは全編1シーン(
     scenes = session.scalars(select(Scene).where(Scene.video_id == video.id)).all()
     assert len(scenes) == 1
     assert scenes[0].end_seconds == 8.0
+
+
+class FakeTranscriber:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls = 0
+        self._error = error
+
+    def transcribe(self, wav_path):
+        self.calls += 1
+        if self._error:
+            raise self._error
+        return Transcription(
+            language="ja",
+            segments=[
+                TranscriptSegment(0.5, 2.0, "おかえり"),
+                TranscriptSegment(3.0, 5.5, "ただいま"),
+            ],
+        )
+
+
+@pytest.fixture()
+def transcribed_config(worker_config: WorkerConfig) -> WorkerConfig:
+    worker_config.transcription = TranscriptionConfig(enabled=True, model="small")
+    return worker_config
+
+
+@pytest.fixture()
+def audio_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(media_module, "has_audio_stream", lambda p: True)
+    calls: list[str] = []
+
+    def fake_wav(src, out):
+        calls.append("wav")
+        out.write_bytes(b"RIFF")
+
+    monkeypatch.setattr(media_module, "extract_audio_wav", fake_wav)
+    return calls
+
+
+def test_音声解析でAudioAnalysisが保存される(
+    session: Session, video: Video, storage, transcribed_config: WorkerConfig, progress, patched, audio_env
+) -> None:
+    transcriber = FakeTranscriber()
+    pipeline = AnalyzePipeline(
+        session=session, storage=storage, vlm=FakeVlm(),
+        config=transcribed_config, transcriber=transcriber,
+    )
+    pipeline.run(video.id, progress)
+
+    assert audio_env == ["wav"]
+    row = session.scalars(select(AudioAnalysis)).one()
+    assert row.video_id == video.id
+    assert row.language == "ja"
+    assert row.segments[0] == {"start": 0.5, "end": 2.0, "text": "おかえり"}
+    assert row.model_name == "small"
+    assert ("step", 94, "音声解析", "2件の発話を保存") in progress.events
+
+
+def test_音声解析の再実行では前の結果が置き換わる(
+    session: Session, video: Video, storage, transcribed_config: WorkerConfig, progress, patched, audio_env
+) -> None:
+    session.add(AudioAnalysis(video_id=video.id, language="en", segments=[{"start": 0, "end": 1, "text": "old"}]))
+    session.commit()
+    pipeline = AnalyzePipeline(
+        session=session, storage=storage, vlm=FakeVlm(),
+        config=transcribed_config, transcriber=FakeTranscriber(),
+    )
+    pipeline.run(video.id, progress)
+
+    rows = session.scalars(select(AudioAnalysis)).all()
+    assert len(rows) == 1
+    assert rows[0].language == "ja"
+
+
+def test_音声ストリームなしは文字起こしをスキップ(
+    session: Session, video: Video, storage, transcribed_config: WorkerConfig, progress, patched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(media_module, "has_audio_stream", lambda p: False)
+    transcriber = FakeTranscriber()
+    pipeline = AnalyzePipeline(
+        session=session, storage=storage, vlm=FakeVlm(),
+        config=transcribed_config, transcriber=transcriber,
+    )
+    pipeline.run(video.id, progress)
+
+    assert transcriber.calls == 0
+    assert session.scalars(select(AudioAnalysis)).first() is None
+    assert ("step", 92, "音声解析", "音声ストリームなし") in progress.events
+
+
+def test_文字起こし失敗でも動画解析は成功する(
+    session: Session, video: Video, storage, transcribed_config: WorkerConfig, progress, patched, audio_env
+) -> None:
+    pipeline = AnalyzePipeline(
+        session=session, storage=storage, vlm=FakeVlm(),
+        config=transcribed_config, transcriber=FakeTranscriber(RuntimeError("モデル破損")),
+    )
+    pipeline.run(video.id, progress)
+
+    session.refresh(video)
+    assert video.status == VideoStatus.ANALYZED
+    assert session.scalars(select(AudioAnalysis)).first() is None
+
+
+def test_音声解析が無効なら文字起こししない(
+    session: Session, video: Video, storage, worker_config: WorkerConfig, progress, patched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # transcriber なし（既定）では ffprobe を呼ばずに進む
+    pipeline = AnalyzePipeline(session=session, storage=storage, vlm=FakeVlm(), config=worker_config)
+    pipeline.run(video.id, progress)
+
+    assert session.scalars(select(AudioAnalysis)).first() is None
+    assert ("step", 92, "音声解析", "無効のためスキップ") in progress.events

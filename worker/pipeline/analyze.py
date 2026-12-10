@@ -4,11 +4,13 @@ import logging
 import tempfile
 from pathlib import Path
 
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.core.storage import Storage
-from app.models import Scene, SceneAnalysis, Video, VideoStatus
+from app.models import AudioAnalysis, Scene, SceneAnalysis, Video, VideoStatus
 from worker.analyzers.ollama import OllamaVLM
+from worker.analyzers.transcription import FasterWhisperTranscriber
 from worker.config import WorkerConfig
 from worker.pipeline import media, scenes
 from worker.progress import ProgressReporter
@@ -23,11 +25,13 @@ class AnalyzePipeline:
         storage: Storage,
         vlm: OllamaVLM,
         config: WorkerConfig,
+        transcriber: FasterWhisperTranscriber | None = None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._vlm = vlm
         self._config = config
+        self._transcriber = transcriber
 
     def run(self, video_id, progress: ProgressReporter) -> None:
         video = self._session.get(Video, video_id)
@@ -70,11 +74,50 @@ class AnalyzePipeline:
                 )
                 self._analyze_scene(video, i, start, end, local_path)
 
-            progress.step(95, "音声解析", "MVPでは無効")
+            self._transcribe_audio(video, local_path, progress)
 
             video.status = VideoStatus.ANALYZED
             video.error_message = None
             self._session.commit()
+
+    def _transcribe_audio(
+        self, video: Video, local_path: Path, progress: ProgressReporter
+    ) -> None:
+        """音声解析（faster-whisper）。失敗しても動画解析自体は成功させる。"""
+        if self._transcriber is None:
+            progress.step(92, "音声解析", "無効のためスキップ")
+            return
+        if not media.has_audio_stream(local_path):
+            progress.step(92, "音声解析", "音声ストリームなし")
+            return
+
+        progress.step(90, "音声解析", "文字起こし中")
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                wav = Path(tmpdir) / "audio.wav"
+                media.extract_audio_wav(local_path, wav)
+                transcription = self._transcriber.transcribe(wav)
+        except Exception:
+            logger.exception("音声解析に失敗しました。文字起こしなしで続行します")
+            progress.step(94, "音声解析", "失敗のためスキップ")
+            return
+
+        # 解析再実行時は前の結果を置き換える
+        self._session.execute(
+            delete(AudioAnalysis).where(AudioAnalysis.video_id == video.id)
+        )
+        self._session.add(
+            AudioAnalysis(
+                video_id=video.id,
+                language=transcription.language,
+                segments=transcription.as_rows(),
+                model_name=self._config.transcription.model,
+            )
+        )
+        self._session.commit()
+        progress.step(
+            94, "音声解析", f"{len(transcription.segments)}件の発話を保存"
+        )
 
     def _write_main_thumbnail(self, video: Video, local_path: Path) -> None:
         jpeg = media.extract_jpeg_bytes(local_path, 0.0)
