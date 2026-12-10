@@ -22,9 +22,15 @@ models:
 
   transcription:
     provider: faster-whisper
+    # CTranslate2 のモデルサイズ。RTX 3070 があれば device: auto で GPU 使用
     model: small
-    # MVPでは音声解析は任意（将来フェーズで有効化）
-    enabled: false
+    device: auto
+    compute_type: int8
+    # 家庭動画は日本語がほぼ確実なので固定（自動検出の誤判定を防ぐ）
+    language: ja
+    # 無音区間を飛ばす（長い家庭動画で誤出力と時間を減らす）
+    vad_filter: true
+    enabled: true
 
 pipeline:
   # 長時間シーンの分割上限（秒）。PySceneDetect のカット検出後に適用する。

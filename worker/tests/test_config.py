@@ -59,7 +59,32 @@ pipeline:
     assert config.vision.model == "qwen3-vl:8b"
     assert config.vision.frames_per_scene == 4
     assert config.pipeline.max_scene_seconds == 20.0
-    assert config.transcription_enabled is False
+    assert config.transcription.enabled is False
+
+
+def test_transcription設定を読み込める(tmp_path: Path) -> None:
+    (tmp_path / "models.yaml").write_text(
+        """
+models:
+  vision:
+    model: v
+  transcription:
+    enabled: true
+    model: medium
+    device: cuda
+    compute_type: float16
+    language: ja
+    vad_filter: false
+""",
+        encoding="utf-8",
+    )
+    config = load_worker_config(tmp_path)
+    assert config.transcription.enabled is True
+    assert config.transcription.model == "medium"
+    assert config.transcription.device == "cuda"
+    assert config.transcription.compute_type == "float16"
+    assert config.transcription.language == "ja"
+    assert config.transcription.vad_filter is False
 
 
 def test_planner設定を読み込める(tmp_path) -> None:
