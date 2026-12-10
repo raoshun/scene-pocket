@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.storage import Storage
 from app.models import (
+    AudioAnalysis,
     EditPlan,
     EditSegment,
     RenderOutput,
@@ -17,6 +18,7 @@ from app.models import (
     Scene,
     Video,
 )
+from shared.transcripts import transcript_for_range
 from worker.pipeline import media
 from worker.pipeline.edit_plan import EditPlanPipeline, PlannerInput, SceneCue
 from worker.progress import ProgressReporter
@@ -73,6 +75,10 @@ class AutoEditPipeline:
             .where(Scene.video_id == video.id)
             .order_by(Scene.index)
         ).all()
+        audio = self._session.scalars(
+            select(AudioAnalysis).where(AudioAnalysis.video_id == video.id)
+        ).first()
+        audio_segments = list(audio.segments) if audio else []
         cues = [
             SceneCue(
                 scene_id=str(scene.id),
@@ -81,6 +87,9 @@ class AutoEditPipeline:
                 end_seconds=scene.end_seconds,
                 description=scene.analysis.description if scene.analysis else "",
                 event_value=scene.analysis.event_value if scene.analysis else None,
+                transcript=transcript_for_range(
+                    audio_segments, scene.start_seconds, scene.end_seconds
+                ),
             )
             for scene in scenes
             if str(scene.id) not in excluded_ids

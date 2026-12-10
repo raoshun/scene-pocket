@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import (
+    AudioAnalysis,
     EditPlan,
     EditSegment,
     RenderOutput,
@@ -193,3 +194,42 @@ def test_除外したシーンはプラン生成に使わない(
     assert output.status == RenderStatus.COMPLETED
     assert "シーン0" in planner.prompts[0]
     assert "シーン1" not in planner.prompts[0]
+
+
+def test_音声文字起こしがLLMプロンプトへ載る(
+    session, storage, progress, video, scenes, plan, fake_media
+):
+    session.add(
+        AudioAnalysis(
+            video_id=video.id,
+            language="ja",
+            segments=[
+                {"start": 1.0, "end": 4.0, "text": "きょうはたのしかったね"},
+                {"start": 11.0, "end": 14.0, "text": "おむかえきたよ"},
+            ],
+        )
+    )
+    session.commit()
+
+    planner = FakePlanner(_plan_raw(scenes))
+    pipeline = AutoEditPipeline(
+        session=session, storage=storage, planner=planner, model_name="fake-model"
+    )
+    pipeline.run(plan.id, progress)
+
+    prompt = planner.prompts[0]
+    assert "きょうはたのしかったね" in prompt
+    assert "おむかえきたよ" in prompt
+    assert "文字起こし" in prompt
+
+
+def test_文字起こしなしのプロンプトにはsキーを含めない(
+    session, storage, progress, video, scenes, plan, fake_media
+):
+    planner = FakePlanner(_plan_raw(scenes))
+    pipeline = AutoEditPipeline(
+        session=session, storage=storage, planner=planner, model_name="fake-model"
+    )
+    pipeline.run(plan.id, progress)
+
+    assert '"s":' not in planner.prompts[0]
