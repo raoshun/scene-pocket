@@ -1,5 +1,7 @@
 # ワーカー実行時依存（バックエンドの app.models / app.core をimportする）
 celery[redis]>=5.4,<6
+# 音声解析（文字起こし）。CTranslate2 ベースで CPU でも動作する
+faster-whisper>=1.1,<2
 minio>=7.2,<8
 pydantic-settings>=2.6,<3
 PyYAML>=6.0,<7
